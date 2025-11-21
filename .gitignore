@@ -1,1 +1,9 @@
-
+.env
+__pycache__/
+*.pyc
+hsaf_downloaded/*
+!hsaf_downloaded/.gitkeep
+swi_outputs/*
+!swi_outputs/.gitkeep
+zscore_processor.py
+direx_processor.py
