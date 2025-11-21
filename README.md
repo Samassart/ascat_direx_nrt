@@ -6,9 +6,8 @@ Processing pipeline for ASCAT DIREX (Direct Readout and Extended) soil moisture 
 
 This repository provides tools to:
 - Download ASCAT DIREX surface soil moisture data from H SAF FTP server
-- Process Soil Water Index (SWI) products at multiple time scales (T-values)
+- Process Soil Water Index (SWI) products at requested time scales (T-values)
 - Handle data at 500m resolution over the European grid (EU500M)
-- Organize outputs by tile and temporal structure
 
 ## Features
 
@@ -187,28 +186,6 @@ Where:
 - `T` = Characteristic time length (in days)
 - `Δt` = Time step between observations
 
-### Data Specifications
-
-**Input (H SAF DIREX):**
-- Product: H127 - ASCAT DIREX SSM
-- Grid: EU500M (500m posting)
-- Coverage: Europe
-- Format: NetCDF4
-- Temporal resolution: ~daily (multiple overpasses)
-
-**Output (SWI):**
-- Variables: `swi_XXX` (where XXX is the T-value, e.g., swi_010)
-- Format: NetCDF4 with CF conventions
-- Organized by year and day-of-year
-
-## Applications
-
-- Drought monitoring and early warning
-- Agricultural water stress assessment
-- Irrigation scheduling support
-- Hydrological model initialization
-- Water resource management
-
 ## Future Development
 
 - Z-score anomaly computation (currently in development)
@@ -216,26 +193,9 @@ Where:
 - Multi-satellite integration
 - Validation against ground stations
 
-## References
-
-- Wagner, W., et al. (1999). "A Method for Estimating Soil Moisture from ERS Scatterometer and Soil Data." *Remote Sensing of Environment*.
-- Albergel, C., et al. (2008). "From near-surface to root-zone soil moisture using an exponential filter: an evaluation of ASCAT and SMOS soil moisture products." *Remote Sensing of Environment*.
-- H SAF Product Documentation: https://hsaf.meteoam.it/
-
-## Troubleshooting
-
-### FTP Connection Issues
-- Verify your H SAF credentials are active
-- Check network connectivity to ftphsaf.meteoam.it
-- Ensure the remote path is correct
 
 ### NetCDF Fill Value Warnings
 Run the sanitize function to fix conflicting fill values:
 ```python
 hsaf_client.sanitize_dataset()
 ```
-
-### Missing Output Files
-- Check that input files exist in `hsaf_downloaded/`
-- Verify tile names match between download and processing
-- Check console output for processing errors
