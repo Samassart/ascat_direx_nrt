@@ -1,21 +1,22 @@
-# ASCAT DIREX Near-Real-Time Processing
+# ASCAT H28 Near-Real-Time Processing
 
-Processing pipeline for ASCAT DIREX (Direct Readout and Extended) soil moisture products, focusing on Soil Water Index (SWI) computation at multiple time scales.
+Processing pipeline for H SAF H28 (ASCAT surface soil moisture) products, focusing on Soil Water Index (SWI) computation, drought indicators, and spatial aggregation for operational monitoring.
 
 ## Overview
 
 This repository provides tools to:
-- Download ASCAT DIREX surface soil moisture data from H SAF FTP server
-- Process Soil Water Index (SWI) products at requested time scales (T-values)
-- Handle data at 500m resolution over the European grid (EU500M)
+- Download H28 surface soil moisture data from H SAF FTP server
+- Compute Soil Water Index (SWI) products at multiple time scales
+- Calculate z-score anomalies for drought monitoring
+- Aggregate drought indicators to NUTS-3 administrative regions
 
 ## Features
 
-- **Automated FTP downloading**: Retrieves recent data based on configurable lookback period
+- **Automated FTP downloading**: Retrieves recent data based on configurable lookback period with file validation
 - **Tile-based filtering**: Downloads only specified geographic tiles
-- **Multi-temporal SWI processing**: Compute SWI at different characteristic time lengths
-- **NetCDF4 output**: Standard climate data format with metadata
-- **Flexible temporal ranges**: Configure lookback period (e.g., "30D" for 30 days)
+- **Multi-temporal SWI processing**: Compute SWI at different characteristic time lengths (T-values)
+- **Spatial aggregation**: NUTS-3 level statistics for operational products
+- **Flexible temporal ranges**: Configure lookback period (e.g., "90D" for 90 days)
 
 ## Requirements
 
@@ -38,7 +39,7 @@ cp .env.example .env
 ```
 HSAF_USER=your_hsaf_username
 HSAF_PASSWORD=your_hsaf_password
-FTP_REMOTE_PATH=/path/to/direx/data
+FTP_REMOTE_PATH=/h28/h28_cur_mon_nc
 ```
 
 **To obtain H SAF credentials:** Register at https://hsaf.meteoam.it/
@@ -50,9 +51,12 @@ FTP_REMOTE_PATH=/path/to/direx/data
 2. Edit `run.py` to specify your tiles of interest:
 ```python
 list_of_tiles = [
-    "E048N018",
+    "E042N012",
     "E048N012",
-    # Add more tiles as needed
+    "E048N018",
+    "E036N012",
+    "E042N006",
+    "E036N006"
 ]
 ```
 
@@ -64,16 +68,24 @@ python run.py
 ## File Structure
 ```
 .
-├── hsaf_client.py          # FTP client for H SAF data retrieval
-├── swi_processor.py        # SWI computation at multiple time scales
-├── run.py                  # Main processing orchestration script
-├── .env                    # Your credentials (not committed)
-├── .env.example            # Template for credentials
-├── hsaf_downloaded/        # Downloaded DIREX files (organized by tile)
-└── swi_outputs/            # Processed SWI outputs
+├── hsaf_client.py              # FTP client for H SAF data retrieval
+├── swi_processor_update.py     # SWI computation at multiple time scales
+├── simple_zscore_processor.py  # Z-score anomaly computation
+├── nuts3_aggregation.py        # Spatial aggregation to NUTS-3 regions
+├── run.py                      # Main processing orchestration script
+├── .env                        # Your credentials (not committed)
+├── .env.example                # Template for credentials
+├── static/                     # Static data (shapefiles, etc.)
+├── hsaf_downloaded/            # Downloaded H28 files (organized by tile)
+├── swi_outputs/                # Processed SWI outputs
+├── zscore_outputs/             # Z-score anomaly outputs
+├── statistics_daily_swi/       # Climatological statistics
+└── nuts3_outputs/              # Aggregated NUTS-3 products
 ```
 
 ## Processing Pipeline
+
+The pipeline consists of four main stages:
 
 ### 1. Data Download (`hsaf_client.py`)
 
@@ -82,16 +94,26 @@ The `HSAFFTPDownloader` class handles:
 - File filtering by date pattern and tile
 - Temporal range filtering (lookback period)
 - Local file organization by tile
-- Optional dataset sanitization (fixes NetCDF fill value conflicts)
+- File validation and NetCDF sanitization
+- Diagnostic tools for troubleshooting
 
 **Key parameters:**
 - `user`, `password`: H SAF credentials
 - `tiles`: List of tile identifiers (e.g., `["E048N018"]`)
 - `remote_path`: FTP directory path on H SAF server
-- `lookback_days`: String like "30D" to download last 30 days
+- `lookback_days`: String like "90D" to download last 90 days
 - `local_dir`: Local download directory (default: "hsaf_downloaded")
 
-### 2. SWI Processing (`swi_processor.py`)
+**Diagnostic methods:**
+```python
+# Check FTP connection and file availability
+hsaf_client.diagnose_ftp_connection()
+
+# Check which tiles have recent data
+hsaf_client.diagnose_tile_availability()
+```
+
+### 2. SWI Processing (`swi_processor_update.py`)
 
 Computes Soil Water Index using exponential filter approach:
 - Processes multiple T-values (characteristic time lengths)
@@ -109,65 +131,66 @@ processor = SWIProcessing(
 )
 ```
 
-## Tile System
+### 3. Z-score Computation (`simple_zscore_processor.py`)
 
-The EU500M grid uses a tile-based structure:
-- **Tile naming**: `E[lon]N[lat]` (e.g., E048N018)
-  - E048 = 48° East
-  - N018 = 18° North
-- Each tile covers approximately 600km × 600km at 500m resolution
-- Processing is parallelizable by tile
+Calculates standardized anomalies for drought monitoring:
+- Compares current SWI to climatological statistics
+- Produces z-scores: (SWI - mean) / std
+- Day-of-year based climatology
+- Handles missing data and quality flags
 
-### Example Tiles
-- `E048N018`: Eastern Europe
-- `E042N012`: Central Europe  
-- `E036N006`: Western Europe
-
-## Configuration Options
-
-### Lookback Period
-
-Control how much historical data to download:
+**Usage:**
 ```python
-lookback_days="7D"   # Last week
-lookback_days="30D"  # Last month
-lookback_days=None   # All available files
+compute_zscores(
+    swi_dir="swi_outputs",
+    stats_dir="statistics_daily_swi",
+    out_dir="zscore_outputs",
+    tile="E042N012"
+)
 ```
 
+**Z-score interpretation; feel free to adapt:**
+- z < -2: Severe drought
+- -2 < z < -1: Moderate drought
+- -1 < z < 1: Normal conditions
+- z > 1: Wet conditions
+
+### 4. NUTS-3 Aggregation (`nuts3_aggregation.py`)
+
+Aggregates z-scores to administrative regions:
+- Spatial averaging within NUTS-3 boundaries
+- Handles multiple tiles automatically
+- Incremental processing (only new dates)
+- Outputs time series for each region
+
+**Configuration:**
+```python
+aggregate_to_nuts3(
+    zscore_dir="zscore_outputs",
+    shapefile_path="static/ADO_shape_geo.shp",
+    output_dir="nuts3_outputs",
+    tiles=list_of_tiles,
+    id_column="NUTS_ID",
+    incremental=True
+)
+```
 ### T-values for SWI
 
 The characteristic time length determines the temporal smoothing:
 ```python
 T_values=[2, 5, 10, 15, 20, 40, 60, 100]  # Full suite
-T_values=[10]  # Single T-value for testing
+T_values=[10]  # Single T-value (recommended for operational use)
 ```
-
-**Interpretation:**
-- T=2: Very responsive to recent rainfall (surface conditions)
-- T=10: ~10 days of soil moisture memory
-- T=40-100: Root zone soil moisture, slow response
 
 ## Output Structure
 
 ### Downloaded Files
 ```
 hsaf_downloaded/
-├── E048N018/
-│   ├── ASCAT_DIREX_SSM_20241101_EU500M_E048N018.nc
-│   ├── ASCAT_DIREX_SSM_20241102_EU500M_E048N018.nc
+├── E042N012/
+│   ├── W_IT-HSAF-ROME,SAT,DIS-SSM-ASCAT-METOPC-0.5km-H28_C_LIIB_20260130..._EU_E042N012.nc
 │   └── ...
-└── E048N012/
-    └── ...
-```
-
-### SWI Outputs
-```
-swi_outputs/
-├── year_2024/
-│   ├── day_305/
-│   │   ├── DIREX_E048N018T6_20241031_swi_010.nc
-│   │   └── ...
-│   └── day_306/
+├── E048N012/
 └── ...
 ```
 
@@ -186,16 +209,27 @@ Where:
 - `T` = Characteristic time length (in days)
 - `Δt` = Time step between observations
 
-## Future Development
+### Z-score Computation
 
-- Z-score anomaly computation (currently in development)
-- Automated processing scheduling
-- Multi-satellite integration
-- Validation against ground stations
+Standardized anomalies are computed using day-of-year climatology:
+```
+z(t) = (SWI(t) - μ(doy)) / σ(doy)
+```
+
+Where:
+- `μ(doy)` = Mean SWI for day-of-year
+- `σ(doy)` = Standard deviation for day-of-year
+- Statistics computed from multi-year time series
 
 
-### NetCDF Fill Value Warnings
-Run the sanitize function to fix conflicting fill values:
+## Logging
+
+All processing steps are logged to:
+```
+logs/swi_processing_YYYYMMDD_HHMMSS.log
+```
+
+Change logging level in `run.py`:
 ```python
-hsaf_client.sanitize_dataset()
+setup_logging(level="DEBUG")  # or "INFO", "WARNING", "ERROR"
 ```
